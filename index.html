@@ -1224,6 +1224,12 @@
   body.role-ustadz .ustadz-only-status { display:flex; }
   #filter-perpage-section { display:none !important; }  /* hapus catatan pelanggaran: hanya admin (sesuai aturan Firestore) */
 </style>
+<link rel="manifest" href="manifest.webmanifest">
+<meta name="theme-color" content="#0D2B2A">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Rapor Alfajar">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<link rel="icon" href="icon-192.png">
 </head>
 <body>
 
@@ -7539,5 +7545,6 @@ $('kaBuat').addEventListener('click', async () => {
   $('kaBuat').disabled = false; $('kaBuat').textContent = 'Buat Akun';
 });
 </script>
+<script src="pwa.js"></script>
 </body>
 </html>
