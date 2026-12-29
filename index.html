@@ -1385,6 +1385,12 @@
       </button>
     </div>
 
+    <div style="display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-bottom:16px;width:100%;">
+      <button class="fab" style="margin:0;min-width:0;padding:12px 6px;justify-content:center;background:#475569" onclick="santriEkspor('cetak')">🖨️ Cetak</button>
+      <button class="fab" style="margin:0;min-width:0;padding:12px 6px;justify-content:center;background:#DC2626" onclick="santriEkspor('pdf')">📄 PDF</button>
+      <button class="fab" style="margin:0;min-width:0;padding:12px 6px;justify-content:center;background:#15803D" onclick="santriEkspor('excel')">📊 Excel</button>
+    </div>
+
     <div id="santriToolbar" style="display:none;align-items:center;justify-content:space-between;gap:10px;margin:0 0 12px;">
       <div style="min-width:0;">
         <div class="form-label" style="margin:0;">Baris per halaman</div>
@@ -2721,11 +2727,8 @@
     return AVATAR_COLORS[idx % AVATAR_COLORS.length];
   }
 
-  function renderSantriList() {
-    renderKelasChips();   // pastikan filter kelas valid untuk unit terpilih sebelum menyaring
-    const list = document.getElementById('santriList');
-    const empty = document.getElementById('emptyState');
-    let filtered = santriData.filter(s => {
+  function getSantriFiltered() {
+    return santriData.filter(s => {
       const matchKelas = activeKelasFilter === 'Semua' || memberships(s).some(m => m.kelas === activeKelasFilter && (activeUnitFilter === 'Semua' || m.unit === activeUnitFilter));
       const q = activeSearchQuery.toLowerCase();
       const matchSearch = !q || s.nama.toLowerCase().includes(q) || s.nis.includes(q);
@@ -2734,6 +2737,67 @@
       const matchStatus = activeStatusFilter === 'Semua' || (s.status || 'aktif') === activeStatusFilter;
       return matchKelas && matchSearch && matchGender && matchUnit && matchStatus && (!activeBelumKelas || belumKelas(s));
     });
+  }
+
+  // ── Cetak / PDF / Excel daftar santri sesuai filter aktif ──
+  function santriEksporData() {
+    const list = getSantriFiltered();
+    const unitNm = id => (unitData.find(u => u.id === id) || {}).nama || '-';
+    const ket = [
+      'Unit: ' + (activeUnitFilter === 'Semua' ? 'Semua' : unitNm(activeUnitFilter)),
+      'Kelas: ' + activeKelasFilter,
+      'Status: ' + (activeStatusFilter === 'Semua' ? 'Semua' : statusLabel({status: activeStatusFilter})),
+      'Santri: ' + ({putra: 'Putra', putri: 'Putri'}[activeGenderFilter] || 'Semua')
+    ];
+    if (activeSearchQuery) ket.push('Cari: "' + activeSearchQuery + '"');
+    if (activeBelumKelas) ket.push('Belum dapat kelas');
+    const head = ['No', 'NIS', 'Nama Santri', 'L/P', 'Unit', 'Kelas', 'Status'];
+    const rows = list.map((s, i) => {
+      const ms = memberships(s).filter(m => (activeUnitFilter === 'Semua' || m.unit === activeUnitFilter) && (activeKelasFilter === 'Semua' || m.kelas === activeKelasFilter));
+      return [i + 1, String(s.nis || ''), s.nama || '', s.gender === 'putra' ? 'L' : s.gender === 'putri' ? 'P' : '-',
+        ms.map(m => unitNm(m.unit)).join(', '), ms.map(m => m.kelas || '-').join(', '), statusLabel(s)];
+    });
+    return { head, rows, ket: ket.join(' | '), file: 'Daftar_Santri_' + new Date().toLocaleDateString('sv') };
+  }
+  function santriBuatPdf(d) {
+    const { jsPDF } = window.jspdf;
+    const doc = new jsPDF({unit: 'mm', format: 'a4'});
+    doc.setFont('helvetica', 'bold'); doc.setFontSize(13);
+    doc.text('DAFTAR SANTRI PP ALFAJAR PARENGGEAN', 105, 14, {align: 'center'});
+    doc.setFont('helvetica', 'normal'); doc.setFontSize(9);
+    const ket = doc.splitTextToSize(d.ket + ' | Jumlah: ' + d.rows.length, 182);
+    doc.text(ket, 14, 21);
+    doc.autoTable({head: [d.head], body: d.rows, startY: 22 + ket.length * 4, margin: {left: 14, right: 14},
+      theme: 'grid', styles: {fontSize: 8, cellPadding: 1.6}, headStyles: {fillColor: [13, 43, 42]},
+      columnStyles: {0: {cellWidth: 9}, 1: {cellWidth: 20}, 3: {cellWidth: 9}, 6: {cellWidth: 14}}});
+    return doc;
+  }
+  function santriEkspor(mode) {
+    const d = santriEksporData();
+    if (!d.rows.length) { showToast('Tidak ada santri sesuai filter', 'error'); return; }
+    try {
+      if (mode === 'excel') {
+        const ws = XLSX.utils.aoa_to_sheet([['Daftar Santri PP Alfajar Parenggean'], [d.ket], [], d.head, ...d.rows]);
+        ws['!cols'] = [5, 14, 34, 5, 28, 20, 10].map(wch => ({wch}));
+        const wb = XLSX.utils.book_new();
+        XLSX.utils.book_append_sheet(wb, ws, 'Santri');
+        XLSX.writeFile(wb, d.file + '.xlsx');
+        showToast('Excel diunduh');
+        return;
+      }
+      const doc = santriBuatPdf(d), fname = d.file + '.pdf';
+      if (mode === 'cetak') {
+        try { doc.autoPrint(); } catch (e) {}
+        if (!window.open(doc.output('bloburl'), '_blank')) { doc.save(fname); showToast('Pop-up diblokir, PDF diunduh. Buka lalu cetak.'); }
+      } else { doc.save(fname); showToast('PDF diunduh'); }
+    } catch (e) { console.error(e); showToast('Gagal membuat file', 'error'); }
+  }
+
+  function renderSantriList() {
+    renderKelasChips();   // pastikan filter kelas valid untuk unit terpilih sebelum menyaring
+    const list = document.getElementById('santriList');
+    const empty = document.getElementById('emptyState');
+    let filtered = getSantriFiltered();
 
     renderKelasChips();
     renderBelumKelasBanner();
